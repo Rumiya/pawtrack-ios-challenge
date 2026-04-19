@@ -6,10 +6,16 @@
 //
 
 import SwiftUI
+import AVFoundation
+import UIKit
 
 struct VisitDetailView: View {
     let viewModel: VisitListViewModel
     let visitID: Visit.ID
+
+    @State private var pickerSource: PhotoPickerSource?
+    @State private var isShowingCameraSettingsAlert = false
+    @State private var photoErrorMessage: String?
 
     private var visit: Visit? {
         viewModel.visit(withID: visitID)
@@ -38,6 +44,25 @@ struct VisitDetailView: View {
         }
         .navigationTitle(visit?.displayPetName ?? "Visit")
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $pickerSource) { source in
+            ImagePicker(sourceType: source.sourceType) { image in
+                savePhoto(image)
+            }
+        }
+        .alert("Camera Access Needed", isPresented: $isShowingCameraSettingsAlert) {
+            Button("Settings") {
+                openSettings()
+            }
+
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Allow camera access in Settings to capture visit photos.")
+        }
+        .alert("Photo Not Saved", isPresented: photoSaveErrorBinding) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(photoErrorMessage ?? "The selected photo could not be saved.")
+        }
     }
 
     private func header(for visit: Visit) -> some View {
@@ -132,18 +157,38 @@ struct VisitDetailView: View {
 
     private func photosSection(for visit: Visit) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Photos")
+            HStack {
+                SectionTitle("Photos")
+
+                Spacer()
+
+                Menu {
+                    Button {
+                        requestCameraAccess()
+                    } label: {
+                        Label("Take Photo", systemImage: "camera")
+                    }
+
+                    Button {
+                        pickerSource = .photoLibrary
+                    } label: {
+                        Label("Choose from Library", systemImage: "photo.on.rectangle")
+                    }
+                } label: {
+                    Label("Add Photo", systemImage: "camera")
+                }
+                .menuStyle(.button)
+                .buttonStyle(.bordered)
+            }
 
             if visit.photos.isEmpty {
                 Text("No photos yet.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                VStack(alignment: .leading, spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12)], spacing: 12) {
                     ForEach(visit.photos, id: \.self) { photo in
-                        Label(photo, systemImage: "photo")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        VisitPhotoThumbnail(photoIdentifier: photo)
                     }
                 }
             }
@@ -162,6 +207,83 @@ struct VisitDetailView: View {
         let start = scheduledWindow.start.formatted(date: .abbreviated, time: .shortened)
         let end = scheduledWindow.end.formatted(date: .omitted, time: .shortened)
         return "\(start) - \(end)"
+    }
+
+    private var photoSaveErrorBinding: Binding<Bool> {
+        Binding(
+            get: { photoErrorMessage != nil },
+            set: { isPresented in
+                if !isPresented {
+                    photoErrorMessage = nil
+                }
+            }
+        )
+    }
+
+    private func requestCameraAccess() {
+        guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+            isShowingCameraSettingsAlert = true
+            return
+        }
+
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            pickerSource = .camera
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { isGranted in
+                Task { @MainActor in
+                    if isGranted {
+                        pickerSource = .camera
+                    } else {
+                        isShowingCameraSettingsAlert = true
+                    }
+                }
+            }
+        case .denied, .restricted:
+            isShowingCameraSettingsAlert = true
+        @unknown default:
+            isShowingCameraSettingsAlert = true
+        }
+    }
+
+    private func savePhoto(_ image: UIImage) {
+        do {
+            let filename = try PhotoStore.shared.save(image, for: visitID)
+            viewModel.addPhoto(filename, to: visitID)
+        } catch {
+            photoErrorMessage = "The selected photo could not be saved."
+        }
+    }
+
+    private func openSettings() {
+        guard let url = URL(string: UIApplication.openSettingsURLString) else {
+            return
+        }
+
+        UIApplication.shared.open(url)
+    }
+}
+
+private enum PhotoPickerSource: Identifiable {
+    case camera
+    case photoLibrary
+
+    var id: String {
+        switch self {
+        case .camera:
+            return "camera"
+        case .photoLibrary:
+            return "photoLibrary"
+        }
+    }
+
+    var sourceType: UIImagePickerController.SourceType {
+        switch self {
+        case .camera:
+            return .camera
+        case .photoLibrary:
+            return .photoLibrary
+        }
     }
 }
 
@@ -267,6 +389,35 @@ private struct TransitionRow: View {
         }
 
         return Color.secondary.opacity(0.08)
+    }
+}
+
+private struct VisitPhotoThumbnail: View {
+    let photoIdentifier: String
+
+    var body: some View {
+        Group {
+            if let image = PhotoStore.shared.image(named: photoIdentifier) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                VStack(spacing: 6) {
+                    Image(systemName: "photo")
+                        .font(.title2)
+                    Text(photoIdentifier)
+                        .font(.caption2)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                }
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.secondary.opacity(0.08))
+            }
+        }
+        .frame(height: 104)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .accessibilityLabel("Visit photo")
     }
 }
 
