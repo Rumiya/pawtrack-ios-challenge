@@ -55,6 +55,9 @@ struct VisitListView: View {
                     await viewModel.fetchVisits()
                 }
             }
+            .navigationDestination(for: Visit.ID.self) { visitID in
+                VisitDetailView(viewModel: viewModel, visitID: visitID)
+            }
         }
     }
 }
@@ -99,7 +102,7 @@ private struct VisitRowView: View {
     }
 }
 
-private struct StatusBadge: View {
+struct StatusBadge: View {
     let status: VisitStatus
 
     var body: some View {
