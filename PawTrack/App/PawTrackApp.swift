@@ -9,17 +9,16 @@ struct PawTrackApp: App {
     }
 }
 
-/// Placeholder root view — replace or modify as needed.
 struct ContentView: View {
+    @State private var visitListViewModel = VisitListViewModel()
+
     var body: some View {
         TabView {
-            // TODO: Replace with your visit list view
-            Text("Visits")
+            VisitListView(viewModel: visitListViewModel)
                 .tabItem {
                     Label("Visits", systemImage: "list.clipboard")
                 }
 
-            // Optional: Add additional tabs if needed
             Text("Settings")
                 .tabItem {
                     Label("Settings", systemImage: "gear")

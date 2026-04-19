@@ -27,10 +27,19 @@
 		E781624F247517C99C01C494 /* Visit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Visit.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		E027BD6C2F95858B0063B507 /* Views */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Views;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
 /* Begin PBXGroup section */
 		08DD08161B4C196B0A79A130 /* PawTrack */ = {
 			isa = PBXGroup;
 			children = (
+				E027BD6C2F95858B0063B507 /* Views */,
 				883AF5A068F36B00DD65B834 /* App */,
 				DE31511D02B0BE92DB48BDDE /* MockData */,
 				60F3F7BF4CBF971F001D495D /* Models */,
@@ -111,6 +120,9 @@
 			buildRules = (
 			);
 			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E027BD6C2F95858B0063B507 /* Views */,
 			);
 			name = PawTrack;
 			packageProductDependencies = (
