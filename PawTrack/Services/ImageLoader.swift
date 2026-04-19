@@ -1,79 +1,62 @@
 import UIKit
 
+extension URLSession {
+    static let imageLoading: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.requestCachePolicy = .returnCacheDataElseLoad
+        configuration.urlCache = URLCache(
+            memoryCapacity: 1_000_000,
+            diskCapacity: 10_000_000
+        )
+        return URLSession(configuration: configuration)
+    }()
+}
+
 /// Loads images from URLs for display in visit photo galleries.
-class ImageLoader {
+final class ImageLoader {
 
     static let shared = ImageLoader()
 
-    private var cache: [URL: UIImage] = [:]
+    private let session: URLSession
 
-    /// Loads an image from the given URL, returning a cached version if available.
-    func loadImage(from url: URL) -> UIImage? {
-        if let cached = cache[url] {
-            return cached
-        }
-
-        let data = try? Data(contentsOf: url)
-        let image = data.flatMap { UIImage(data: $0) }
-
-        if let image = image {
-            cache[url] = image
-        }
-
-        return image
+    init(session: URLSession = .imageLoading) {
+        self.session = session
     }
 
-    /// Clears the in-memory image cache.
+    /// Loads an image using URLCache-backed networking.
+    func loadImage(from url: URL) async throws -> UIImage? {
+        let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad)
+        let (data, response) = try await session.data(for: request)
+
+        if let httpResponse = response as? HTTPURLResponse,
+           !(200...299).contains(httpResponse.statusCode) {
+            throw URLError(.badServerResponse)
+        }
+
+        return UIImage(data: data)
+    }
+
+    /// Loads an image using URLCache-backed networking and calls completion on the main actor.
+    func loadImage(
+        from url: URL,
+        completion: @escaping (Result<UIImage?, Error>) -> Void
+    ) {
+        Task {
+            do {
+                let image = try await loadImage(from: url)
+                await MainActor.run {
+                    completion(.success(image))
+                }
+            } catch {
+                await MainActor.run {
+                    completion(.failure(error))
+                }
+            }
+        }
+    }
+
+    /// Clears cached network image responses.
     func clearCache() {
-        cache = [:]
-    }
-}
-
-enum PhotoStoreError: Error {
-    case jpegEncodingFailed
-}
-
-final class PhotoStore {
-    static let shared = PhotoStore()
-
-    private let fileManager: FileManager
-
-    private init(fileManager: FileManager = .default) {
-        self.fileManager = fileManager
-    }
-
-    func save(_ image: UIImage, for visitID: Visit.ID) throws -> String {
-        guard let data = image.jpegData(compressionQuality: 0.85) else {
-            throw PhotoStoreError.jpegEncodingFailed
-        }
-
-        let filename = "\(visitID)-\(UUID().uuidString).jpg"
-        let url = try photoDirectoryURL().appendingPathComponent(filename)
-        try data.write(to: url, options: [.atomic])
-        return filename
-    }
-
-    func image(named filename: String) -> UIImage? {
-        guard let url = try? photoDirectoryURL().appendingPathComponent(filename) else {
-            return nil
-        }
-
-        return UIImage(contentsOfFile: url.path)
-    }
-
-    private func photoDirectoryURL() throws -> URL {
-        let documentsURL = try fileManager.url(
-            for: .documentDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
-        let directoryURL = documentsURL.appendingPathComponent("VisitPhotos", isDirectory: true)
-
-        if !fileManager.fileExists(atPath: directoryURL.path) {
-            try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-        }
-
-        return directoryURL
+        session.configuration.urlCache?.removeAllCachedResponses()
     }
 }
