@@ -57,8 +57,8 @@ class VisitListViewModel {
         timer = nil
     }
 
-    /// Returns visits filtered by the given status string.
-    func visits(withStatus status: String) -> [Visit] {
+    /// Returns visits filtered by the given status.
+    func visits(withStatus status: VisitStatus) -> [Visit] {
         return visits.filter { $0.status == status }
     }
 }
