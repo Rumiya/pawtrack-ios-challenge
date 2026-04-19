@@ -47,7 +47,7 @@ struct Visit: Codable, Identifiable, Equatable {
     let petType: String
     let ownerName: String
     let address: String
-    let scheduledWindow: ScheduledWindow?
+    var scheduledWindow: ScheduledWindow?
     var status: VisitStatus
     let notes: String
     var photos: [String]
