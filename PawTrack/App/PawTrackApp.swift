@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 @main
 struct PawTrackApp: App {
@@ -6,6 +7,7 @@ struct PawTrackApp: App {
         WindowGroup {
             ContentView()
         }
+        .modelContainer(for: [Visit.self, Photo.self])
     }
 }
 

@@ -7,18 +7,29 @@
 
 import SwiftUI
 import AVFoundation
+import SwiftData
 import UIKit
 
 struct VisitDetailView: View {
     let viewModel: VisitListViewModel
     let visitID: Visit.ID
+    @Environment(\.modelContext) private var modelContext
+    @Query private var visits: [Visit]
 
     @State private var pickerSource: PhotoPickerSource?
     @State private var isShowingCameraSettingsAlert = false
     @State private var photoErrorMessage: String?
 
+    init(viewModel: VisitListViewModel, visitID: Visit.ID) {
+        self.viewModel = viewModel
+        self.visitID = visitID
+        _visits = Query(filter: #Predicate<Visit> { visit in
+            visit.id == visitID
+        })
+    }
+
     private var visit: Visit? {
-        viewModel.visit(withID: visitID)
+        visits.first
     }
 
     var body: some View {
@@ -126,7 +137,7 @@ struct VisitDetailView: View {
 
             if let nextStatus = visit.status.nextStatus {
                 Button {
-                    viewModel.advanceStatus(for: visit.id)
+                    viewModel.advanceStatus(for: visit.id, modelContext: modelContext)
                 } label: {
                     Text("Mark \(nextStatus.displayName)")
                         .frame(maxWidth: .infinity)
@@ -196,16 +207,16 @@ struct VisitDetailView: View {
     }
 
     private func timeWindowText(for visit: Visit) -> String {
-        guard let scheduledWindow = visit.scheduledWindow else {
+        guard let scheduledStart = visit.scheduledStart, let scheduledEnd = visit.scheduledEnd else {
             return "Time unavailable"
         }
 
-        guard scheduledWindow.end >= scheduledWindow.start else {
+        guard scheduledEnd >= scheduledStart else {
             return "Time unavailable"
         }
 
-        let start = scheduledWindow.start.formatted(date: .abbreviated, time: .shortened)
-        let end = scheduledWindow.end.formatted(date: .omitted, time: .shortened)
+        let start = scheduledStart.formatted(date: .abbreviated, time: .shortened)
+        let end = scheduledEnd.formatted(date: .omitted, time: .shortened)
         return "\(start) - \(end)"
     }
 
@@ -249,7 +260,7 @@ struct VisitDetailView: View {
     private func savePhoto(_ image: UIImage) {
         do {
             let filename = try PhotoStore.shared.save(image, for: visitID)
-            viewModel.addPhoto(filename, to: visitID)
+            viewModel.addPhoto(filename, to: visitID, modelContext: modelContext)
         } catch {
             photoErrorMessage = "The selected photo could not be saved."
         }

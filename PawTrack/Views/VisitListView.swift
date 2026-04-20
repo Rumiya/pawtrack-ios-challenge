@@ -6,53 +6,74 @@
 //
 
 import SwiftUI
+import SwiftData
+
+extension Date {
+    static func todayInterval(calendar: Calendar = .current, now: Date = Date()) -> DateInterval {
+        calendar.dateInterval(of: .day, for: now)!
+    }
+}
 
 struct VisitListView: View {
     let viewModel: VisitListViewModel
+    @Environment(\.modelContext) private var modelContext
 
-    private var todaysVisits: [Visit] {
-        viewModel.visits(on: Date())
+    @Query private var visits: [Visit]
+
+    init(viewModel: VisitListViewModel) {
+        self.viewModel = viewModel
+
+        let today = Date.todayInterval()
+        let startOfToday = today.start
+        let endOfToday = today.end
+        _visits = Query(filter: #Predicate<Visit> { visit in
+            if let scheduledStart = visit.scheduledStart {
+                scheduledStart >= startOfToday && scheduledStart < endOfToday
+            } else {
+                false
+            }
+        }, sort: [SortDescriptor(\Visit.scheduledStart), SortDescriptor(\Visit.scheduledEnd)])
     }
+
 
     var body: some View {
         NavigationStack {
             Group {
-                if viewModel.isLoading && viewModel.visits.isEmpty {
+                if viewModel.isLoading && visits.isEmpty {
                     ProgressView("Loading visits")
-                } else if let errorMessage = viewModel.errorMessage, viewModel.visits.isEmpty {
+                } else if let errorMessage = viewModel.errorMessage, visits.isEmpty {
                     ContentUnavailableView(
                         "Unable to Load Visits",
                         systemImage: "exclamationmark.triangle",
                         description: Text(errorMessage)
                     )
-                } else if todaysVisits.isEmpty {
+                } else if visits.isEmpty {
                     ContentUnavailableView(
                         "No Visits Today",
                         systemImage: "calendar",
                         description: Text("You're clear for today.")
                     )
                 } else {
-                    List(todaysVisits) { visit in
+                    List(visits) { visit in
                         NavigationLink(value: visit.id) {
                             VisitRowView(visit: visit)
                         }
                     }
                     .listStyle(.plain)
-                    .padding()
                 }
             }
             .navigationTitle("Today's Visits")
             .toolbar {
-                if viewModel.isLoading && !viewModel.visits.isEmpty {
+                if viewModel.isLoading && !visits.isEmpty {
                     ProgressView()
                 }
             }
             .refreshable {
-                await viewModel.refreshVisits()
+                await viewModel.refreshVisits(modelContext: modelContext)
             }
             .task {
-                if viewModel.visits.isEmpty {
-                    await viewModel.fetchVisits()
+                if !viewModel.hasLoaded {
+                    await viewModel.fetchVisits(modelContext: modelContext)
                 }
             }
             .navigationDestination(for: Visit.ID.self) { visitID in
@@ -90,15 +111,15 @@ private struct VisitRowView: View {
     }
 
     private var timeWindowText: String {
-        guard let scheduledWindow = visit.scheduledWindow else {
+        guard let scheduledStart = visit.scheduledStart, let scheduledEnd = visit.scheduledEnd else {
             return "Time unavailable"
         }
 
-        guard scheduledWindow.end >= scheduledWindow.start else {
+        guard scheduledEnd >= scheduledStart else {
             return "Time unavailable"
         }
 
-        return "\(scheduledWindow.start.formatted(date: .omitted, time: .shortened)) - \(scheduledWindow.end.formatted(date: .omitted, time: .shortened))"
+        return "\(scheduledStart.formatted(date: .omitted, time: .shortened)) - \(scheduledEnd.formatted(date: .omitted, time: .shortened))"
     }
 }
 

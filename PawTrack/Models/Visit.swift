@@ -1,11 +1,9 @@
 import Foundation
+import SwiftData
+import UIKit
+import SwiftUI
 
-struct ScheduledWindow: Codable, Equatable {
-    let start: Date
-    let end: Date
-}
-
-enum VisitStatus: String, Codable, CaseIterable, Equatable {
+enum VisitStatus: String, Codable, CaseIterable, Equatable, Sendable {
     case upcoming
     case enRoute = "en_route"
     case inProgress = "in_progress"
@@ -41,20 +39,153 @@ enum VisitStatus: String, Codable, CaseIterable, Equatable {
     }
 }
 
-struct Visit: Codable, Identifiable, Equatable {
-    let id: String
+@Model
+final class Photo {
+    @Attribute(.externalStorage) var data: Data
+    var image: UIImage? {
+        UIImage(data: data)
+    }
+    
+    init(data: Data) {
+        self.data = data
+    }
+}
+
+@Model
+final class Visit: Codable, Identifiable, Equatable {
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case petName
+        case petType
+        case ownerName
+        case address
+        case scheduledWindow
+        case status
+        case notes
+        case photos
+        case specialInstructions
+        case enRouteAt
+        case startedAt
+        case completedAt
+    }
+
+    @Attribute(.preserveValueOnDeletion)
+    private(set) var id: String
+    
     var petName: String?
-    let petType: String
-    let ownerName: String
-    let address: String
-    var scheduledWindow: ScheduledWindow?
+    private(set) var petType: String
+    private(set) var ownerName: String
+    private(set) var address: String
+    var scheduledStart: Date?
+    var scheduledEnd: Date?
     var status: VisitStatus
-    let notes: String
+    private(set) var notes: String
     var photos: [String]
-    let specialInstructions: String?
+    private(set) var specialInstructions: String?
     var enRouteAt: Date?
     var startedAt: Date?
     var completedAt: Date?
+    
+    internal init(id: String,
+                  petName: String? = nil,
+                  petType: String,
+                  ownerName: String,
+                  address: String,
+                  scheduledStart: Date? = nil,
+                  scheduledEnd: Date? = nil,
+                  status: VisitStatus,
+                  notes: String,
+                  photos: [String],
+                  specialInstructions: String? = nil,
+                  enRouteAt: Date? = nil,
+                  startedAt: Date? = nil,
+                  completedAt: Date? = nil) {
+        self.id = id
+        self.petName = petName
+        self.petType = petType
+        self.ownerName = ownerName
+        self.address = address
+        self.scheduledStart = scheduledStart
+        self.scheduledEnd = scheduledEnd
+        self.status = status
+        self.notes = notes
+        self.photos = photos
+        self.specialInstructions = specialInstructions
+        self.enRouteAt = enRouteAt
+        self.startedAt = startedAt
+        self.completedAt = completedAt
+    }
+
+    enum ScheduledWindowCodingKeys: String, CodingKey {
+        case start
+        case end
+    }
+    
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+
+        id = try container.decode(String.self, forKey: .id)
+        petName = try container.decodeIfPresent(String.self, forKey: .petName)
+        petType = try container.decode(String.self, forKey: .petType)
+        ownerName = try container.decode(String.self, forKey: .ownerName)
+        address = try container.decode(String.self, forKey: .address)
+        
+        let scheduledWindowContainer = try container.nestedContainer(keyedBy: ScheduledWindowCodingKeys.self, forKey: .scheduledWindow)
+    
+        scheduledStart = try scheduledWindowContainer.decodeIfPresent(Date.self, forKey: .start)
+        scheduledEnd = try scheduledWindowContainer.decodeIfPresent(Date.self, forKey: .end)
+
+        status = try container.decode(VisitStatus.self, forKey: .status)
+        notes = try container.decode(String.self, forKey: .notes)
+        photos = try container.decodeIfPresent([String].self, forKey: .photos) ?? []
+        specialInstructions = try container.decodeIfPresent(String.self, forKey: .specialInstructions)
+        enRouteAt = try container.decodeIfPresent(Date.self, forKey: .enRouteAt)
+        startedAt = try container.decodeIfPresent(Date.self, forKey: .startedAt)
+        completedAt = try container.decodeIfPresent(Date.self, forKey: .completedAt)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(petName, forKey: .petName)
+        try container.encode(petType, forKey: .petType)
+        try container.encode(ownerName, forKey: .ownerName)
+        try container.encode(address, forKey: .address)
+        if let scheduledStart, let scheduledEnd {
+            var scheduledWindowContainer = container.nestedContainer(keyedBy: ScheduledWindowCodingKeys.self, forKey: .scheduledWindow)
+            try scheduledWindowContainer.encode(scheduledStart, forKey: .start)
+            try scheduledWindowContainer.encode(scheduledEnd, forKey: .end)
+        }
+        try container.encode(status, forKey: .status)
+        try container.encode(notes, forKey: .notes)
+        try container.encode(photos, forKey: .photos)
+        try container.encodeIfPresent(specialInstructions, forKey: .specialInstructions)
+        try container.encodeIfPresent(enRouteAt, forKey: .enRouteAt)
+        try container.encodeIfPresent(startedAt, forKey: .startedAt)
+        try container.encodeIfPresent(completedAt, forKey: .completedAt)
+    }
+
+    static func == (lhs: Visit, rhs: Visit) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func update(from visit: Visit) {
+        petName = visit.petName
+        petType = visit.petType
+        ownerName = visit.ownerName
+        address = visit.address
+        scheduledStart = visit.scheduledStart
+        scheduledEnd = visit.scheduledEnd
+        status = visit.status
+        notes = visit.notes
+        photos = visit.photos
+        specialInstructions = visit.specialInstructions
+        enRouteAt = visit.enRouteAt
+        startedAt = visit.startedAt
+        completedAt = visit.completedAt
+    }
 
     var displayPetName: String {
         petName?.isEmpty == false ? petName! : "Unknown pet"
@@ -68,7 +199,7 @@ struct Visit: Codable, Identifiable, Equatable {
         status.nextStatus != nil
     }
 
-    mutating func advanceStatus(at date: Date = Date()) {
+    func advanceStatus(at date: Date = Date()) {
         guard let nextStatus = status.nextStatus else {
             return
         }

@@ -33,36 +33,62 @@ class MockNetworkClient: NetworkClient {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             let visits = try decoder.decode([Visit].self, from: data)
-            return visitsScheduledForToday(visits)
+            return visitsShiftedRelativeToToday(visits)
         } catch {
             throw NetworkError.decodingFailed(error)
         }
     }
 
-    private func visitsScheduledForToday(_ visits: [Visit], calendar: Calendar = .current) -> [Visit] {
-        let today = Date()
+    private func visitsShiftedRelativeToToday(_ visits: [Visit], calendar: Calendar = .current) -> [Visit] {
+        guard let oldestTimestamp = oldestTimestamp(in: visits),
+              let dayShift = calendar.dateComponents(
+                [.day],
+                from: calendar.startOfDay(for: oldestTimestamp),
+                to: calendar.startOfDay(for: Date())
+              ).day else {
+            return visits
+        }
 
         return visits.map { visit in
-            guard let scheduledWindow = visit.scheduledWindow else {
-                return visit
+            if let scheduledStart = visit.scheduledStart {
+                visit.scheduledStart = shift(scheduledStart, byDays: dayShift, calendar: calendar)
             }
 
-            var updatedVisit = visit
-            updatedVisit.scheduledWindow = ScheduledWindow(
-                start: dateOnToday(from: scheduledWindow.start, today: today, calendar: calendar),
-                end: dateOnToday(from: scheduledWindow.end, today: today, calendar: calendar)
-            )
-            return updatedVisit
+            if let scheduledEnd = visit.scheduledEnd {
+                visit.scheduledEnd = shift(scheduledEnd, byDays: dayShift, calendar: calendar)
+            }
+
+            if let enRouteAt = visit.enRouteAt {
+                visit.enRouteAt = shift(enRouteAt, byDays: dayShift, calendar: calendar)
+            }
+
+            if let startedAt = visit.startedAt {
+                visit.startedAt = shift(startedAt, byDays: dayShift, calendar: calendar)
+            }
+
+            if let completedAt = visit.completedAt {
+                visit.completedAt = shift(completedAt, byDays: dayShift, calendar: calendar)
+            }
+
+            return visit
         }
     }
 
-    private func dateOnToday(from date: Date, today: Date, calendar: Calendar) -> Date {
-        let timeComponents = calendar.dateComponents([.hour, .minute, .second], from: date)
-        var todayComponents = calendar.dateComponents([.year, .month, .day], from: today)
-        todayComponents.hour = timeComponents.hour
-        todayComponents.minute = timeComponents.minute
-        todayComponents.second = timeComponents.second
+    private func oldestTimestamp(in visits: [Visit]) -> Date? {
+        visits
+            .flatMap { visit in
+                [
+                    visit.scheduledStart,
+                    visit.scheduledEnd,
+                    visit.enRouteAt,
+                    visit.startedAt,
+                    visit.completedAt
+                ].compactMap { $0 }
+            }
+            .min()
+    }
 
-        return calendar.date(from: todayComponents) ?? date
+    private func shift(_ date: Date, byDays dayShift: Int, calendar: Calendar) -> Date {
+        calendar.date(byAdding: .day, value: dayShift, to: date) ?? date
     }
 }
