@@ -11,60 +11,41 @@ import SwiftData
 import UIKit
 
 struct VisitDetailView: View {
-    let viewModel: VisitListViewModel
-    let visitID: Visit.ID
+    let visit: Visit
+
     @Environment(\.modelContext) private var modelContext
     @Query private var visits: [Visit]
 
     @State private var pickerSource: PhotoPickerSource?
     @State private var isShowingCameraSettingsAlert = false
+    @State private var isShowingPhotoLibrary = false
     @State private var photoErrorMessage: String?
-
-    init(viewModel: VisitListViewModel, visitID: Visit.ID) {
-        self.viewModel = viewModel
-        self.visitID = visitID
-        _visits = Query(filter: #Predicate<Visit> { visit in
-            visit.id == visitID
-        })
-    }
-
-    private var visit: Visit? {
-        visits.first
-    }
 
     var body: some View {
         Group {
-            if let visit {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        header(for: visit)
-                        visitInformation(for: visit)
-                        transitionSection(for: visit)
-                        notesSection(for: visit)
-                        photosSection(for: visit)
-                    }
-                    .padding()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    header(for: visit)
+                    visitInformation(for: visit)
+                    transitionSection(for: visit)
+                    notesSection(for: visit)
+                    photosSection(for: visit)
                 }
-            } else {
-                ContentUnavailableView(
-                    "Visit Not Found",
-                    systemImage: "calendar.badge.exclamationmark",
-                    description: Text("This visit is no longer available.")
-                )
+                .padding()
             }
         }
-        .navigationTitle(visit?.displayPetName ?? "Visit")
+        .navigationTitle(visit.displayPetName)
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(item: $pickerSource) { source in
+        .fullScreenCover(item: $pickerSource) { source in
             ImagePicker(sourceType: source.sourceType) { image in
                 savePhoto(image)
-            }
+            }.ignoresSafeArea()
         }
         .alert("Camera Access Needed", isPresented: $isShowingCameraSettingsAlert) {
             Button("Settings") {
                 openSettings()
             }
-
+            
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Allow camera access in Settings to capture visit photos.")
@@ -137,7 +118,7 @@ struct VisitDetailView: View {
 
             if let nextStatus = visit.status.nextStatus {
                 Button {
-                    viewModel.advanceStatus(for: visit.id, modelContext: modelContext)
+                    visit.advanceStatus()
                 } label: {
                     Text("Mark \(nextStatus.displayName)")
                         .frame(maxWidth: .infinity)
@@ -170,18 +151,18 @@ struct VisitDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 SectionTitle("Photos")
-
+                
                 Spacer()
-
+                
                 Menu {
                     Button {
                         requestCameraAccess()
                     } label: {
                         Label("Take Photo", systemImage: "camera")
                     }
-
+                    
                     Button {
-                        pickerSource = .photoLibrary
+                        pickerSource = .library
                     } label: {
                         Label("Choose from Library", systemImage: "photo.on.rectangle")
                     }
@@ -191,15 +172,22 @@ struct VisitDetailView: View {
                 .menuStyle(.button)
                 .buttonStyle(.bordered)
             }
-
+            
             if visit.photos.isEmpty {
                 Text("No photos yet.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12)], spacing: 12) {
-                    ForEach(visit.photos, id: \.self) { photo in
-                        VisitPhotoThumbnail(photoIdentifier: photo)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 3)], spacing: 3) {
+                    ForEach(visit.photos, id: \.persistentModelID) { photo in
+                        VisitPhotoThumbnail(photo: photo)
+                            .contextMenu {
+                                Button("Delete", systemImage: "trash.fill", role: .destructive) {
+                                    withAnimation{
+                                        photo.modelContext?.delete(photo)
+                                    }
+                                }
+                            }
                     }
                 }
             }
@@ -258,12 +246,11 @@ struct VisitDetailView: View {
     }
 
     private func savePhoto(_ image: UIImage) {
-        do {
-            let filename = try PhotoStore.shared.save(image, for: visitID)
-            viewModel.addPhoto(filename, to: visitID, modelContext: modelContext)
-        } catch {
+        guard let data = image.jpegData(compressionQuality: 0.85) else {
             photoErrorMessage = "The selected photo could not be saved."
+            return
         }
+        self.visit.photos.append(Photo(data: data, visit: visit))
     }
 
     private func openSettings() {
@@ -277,14 +264,14 @@ struct VisitDetailView: View {
 
 private enum PhotoPickerSource: Identifiable {
     case camera
-    case photoLibrary
+    case library
 
     var id: String {
         switch self {
         case .camera:
             return "camera"
-        case .photoLibrary:
-            return "photoLibrary"
+        case .library:
+            return "library"
         }
     }
 
@@ -292,7 +279,7 @@ private enum PhotoPickerSource: Identifiable {
         switch self {
         case .camera:
             return .camera
-        case .photoLibrary:
+        case .library:
             return .photoLibrary
         }
     }
@@ -404,35 +391,50 @@ private struct TransitionRow: View {
 }
 
 private struct VisitPhotoThumbnail: View {
-    let photoIdentifier: String
+    let photo: Photo
 
     var body: some View {
-        Group {
-            if let image = PhotoStore.shared.image(named: photoIdentifier) {
+        Rectangle()
+            .fill(Color.secondary.opacity(0.08))
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                thumbnailContent
+            }
+            .clipped()
+            .accessibilityLabel("Visit photo")
+            
+    }
+
+    @ViewBuilder
+    private var thumbnailContent: some View {
+        GeometryReader { proxy in
+            if let image = photo.image {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipped()
             } else {
                 VStack(spacing: 6) {
                     Image(systemName: "photo")
                         .font(.title2)
-                    Text(photoIdentifier)
-                        .font(.caption2)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(2)
+                    Text("Photo unavailable")
+                        .font(.caption)
                 }
                 .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.secondary.opacity(0.08))
+                .frame(width: proxy.size.width, height: proxy.size.height)
             }
         }
-        .frame(height: 104)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .accessibilityLabel("Visit photo")
     }
 }
 
 #Preview {
-    let viewModel = VisitListViewModel()
-    VisitDetailView(viewModel: viewModel, visitID: "v_001")
+    let visit = Visit(id: "v_001",
+                      petType: "Cat",
+                      ownerName: "Ben",
+                      address: "123 Main Street, Cupertino",
+                      status: .enRoute,
+                      notes: "Bites")
+    
+    VisitDetailView(visit: visit)
 }

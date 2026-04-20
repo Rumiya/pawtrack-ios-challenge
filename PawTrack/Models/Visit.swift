@@ -42,12 +42,14 @@ enum VisitStatus: String, Codable, CaseIterable, Equatable, Sendable {
 @Model
 final class Photo {
     @Attribute(.externalStorage) var data: Data
+    var visit: Visit
     var image: UIImage? {
         UIImage(data: data)
     }
     
-    init(data: Data) {
+    init(data: Data, visit: Visit) {
         self.data = data
+        self.visit = visit
     }
 }
 
@@ -81,7 +83,7 @@ final class Visit: Codable, Identifiable, Equatable {
     var scheduledEnd: Date?
     var status: VisitStatus
     private(set) var notes: String
-    var photos: [String]
+    @Relationship(deleteRule: .cascade, inverse: \Photo.visit) var photos: [Photo]
     private(set) var specialInstructions: String?
     var enRouteAt: Date?
     var startedAt: Date?
@@ -96,7 +98,6 @@ final class Visit: Codable, Identifiable, Equatable {
                   scheduledEnd: Date? = nil,
                   status: VisitStatus,
                   notes: String,
-                  photos: [String],
                   specialInstructions: String? = nil,
                   enRouteAt: Date? = nil,
                   startedAt: Date? = nil,
@@ -110,7 +111,7 @@ final class Visit: Codable, Identifiable, Equatable {
         self.scheduledEnd = scheduledEnd
         self.status = status
         self.notes = notes
-        self.photos = photos
+        self.photos = []
         self.specialInstructions = specialInstructions
         self.enRouteAt = enRouteAt
         self.startedAt = startedAt
@@ -130,15 +131,17 @@ final class Visit: Codable, Identifiable, Equatable {
         petType = try container.decode(String.self, forKey: .petType)
         ownerName = try container.decode(String.self, forKey: .ownerName)
         address = try container.decode(String.self, forKey: .address)
-        
-        let scheduledWindowContainer = try container.nestedContainer(keyedBy: ScheduledWindowCodingKeys.self, forKey: .scheduledWindow)
-    
-        scheduledStart = try scheduledWindowContainer.decodeIfPresent(Date.self, forKey: .start)
-        scheduledEnd = try scheduledWindowContainer.decodeIfPresent(Date.self, forKey: .end)
-
+        do {
+            let scheduledWindowContainer = try container.nestedContainer(keyedBy: ScheduledWindowCodingKeys.self, forKey: .scheduledWindow)
+            scheduledStart = try scheduledWindowContainer.decodeIfPresent(Date.self, forKey: .start)
+            scheduledEnd = try scheduledWindowContainer.decodeIfPresent(Date.self, forKey: .end)
+        } catch DecodingError.valueNotFound, DecodingError.keyNotFound { }
         status = try container.decode(VisitStatus.self, forKey: .status)
         notes = try container.decode(String.self, forKey: .notes)
-        photos = try container.decodeIfPresent([String].self, forKey: .photos) ?? []
+        // The sample JSON does not include fetchable image URLs.
+        // Once available, the import process should download images and create Photo instances.
+        // photos = try container.decodeIfPresent([String].self, forKey: .photos) ?? []
+        photos = []
         specialInstructions = try container.decodeIfPresent(String.self, forKey: .specialInstructions)
         enRouteAt = try container.decodeIfPresent(Date.self, forKey: .enRouteAt)
         startedAt = try container.decodeIfPresent(Date.self, forKey: .startedAt)
@@ -160,7 +163,8 @@ final class Visit: Codable, Identifiable, Equatable {
         }
         try container.encode(status, forKey: .status)
         try container.encode(notes, forKey: .notes)
-        try container.encode(photos, forKey: .photos)
+        // In a production backend, this would require uploading image data to a server.
+        // try container.encode(photos, forKey: .photos)
         try container.encodeIfPresent(specialInstructions, forKey: .specialInstructions)
         try container.encodeIfPresent(enRouteAt, forKey: .enRouteAt)
         try container.encodeIfPresent(startedAt, forKey: .startedAt)

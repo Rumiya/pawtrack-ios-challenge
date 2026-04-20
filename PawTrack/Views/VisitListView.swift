@@ -15,14 +15,10 @@ extension Date {
 }
 
 struct VisitListView: View {
-    let viewModel: VisitListViewModel
-    @Environment(\.modelContext) private var modelContext
-
+    @Environment(DataLoader.self) private var dataLoader
     @Query private var visits: [Visit]
 
-    init(viewModel: VisitListViewModel) {
-        self.viewModel = viewModel
-
+    init() {
         let today = Date.todayInterval()
         let startOfToday = today.start
         let endOfToday = today.end
@@ -35,13 +31,12 @@ struct VisitListView: View {
         }, sort: [SortDescriptor(\Visit.scheduledStart), SortDescriptor(\Visit.scheduledEnd)])
     }
 
-
     var body: some View {
         NavigationStack {
             Group {
-                if viewModel.isLoading && visits.isEmpty {
+                if dataLoader.isLoading && visits.isEmpty {
                     ProgressView("Loading visits")
-                } else if let errorMessage = viewModel.errorMessage, visits.isEmpty {
+                } else if let errorMessage = dataLoader.errorMessage, visits.isEmpty {
                     ContentUnavailableView(
                         "Unable to Load Visits",
                         systemImage: "exclamationmark.triangle",
@@ -55,7 +50,7 @@ struct VisitListView: View {
                     )
                 } else {
                     List(visits) { visit in
-                        NavigationLink(value: visit.id) {
+                        NavigationLink(value: visit) {
                             VisitRowView(visit: visit)
                         }
                     }
@@ -64,20 +59,18 @@ struct VisitListView: View {
             }
             .navigationTitle("Today's Visits")
             .toolbar {
-                if viewModel.isLoading && !visits.isEmpty {
+                if dataLoader.isLoading && !visits.isEmpty {
                     ProgressView()
                 }
             }
             .refreshable {
-                await viewModel.refreshVisits(modelContext: modelContext)
+                await dataLoader.reload()
             }
             .task {
-                if !viewModel.hasLoaded {
-                    await viewModel.fetchVisits(modelContext: modelContext)
-                }
+                await dataLoader.loadIfNeeded()
             }
-            .navigationDestination(for: Visit.ID.self) { visitID in
-                VisitDetailView(viewModel: viewModel, visitID: visitID)
+            .navigationDestination(for: Visit.self) { visit in
+                VisitDetailView(visit: visit)
             }
         }
     }
@@ -157,5 +150,9 @@ struct StatusBadge: View {
 }
 
 #Preview {
-    VisitListView(viewModel: VisitListViewModel())
+    let modelContainer = try! ModelContainer(for: Visit.self, Photo.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+
+    VisitListView()
+        .modelContainer(modelContainer)
+        .environment(DataLoader(modelContainer: modelContainer))
 }
