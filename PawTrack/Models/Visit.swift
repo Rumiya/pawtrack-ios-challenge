@@ -207,6 +207,16 @@ final class Visit: Codable, Identifiable, Equatable {
     var displayPetName: String {
         petName?.isEmpty == false ? petName! : "Unknown pet"
     }
+    
+    var petSymbolName: String {
+        switch self.petType {
+        case "dog": "dog.fill"
+        case "cat": "cat.fill"
+        case "rabbit": "hare.fill"
+        case "bird": "bird.fill"
+        default: "pawprint.fill"
+        }
+    }
 
     var displayAddress: String {
         address.isEmpty ? "Address unavailable" : address

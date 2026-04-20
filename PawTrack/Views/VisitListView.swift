@@ -80,25 +80,36 @@ private struct VisitRowView: View {
     let visit: Visit
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(visit.displayPetName)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-
-                Spacer()
-
-                StatusBadge(status: visit.status)
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    if #available(iOS 26.0, *) {
+                        Image(systemName: visit.petSymbolName)
+                            .foregroundStyle(.secondary)
+                            .symbolColorRenderingMode(.gradient)
+                    } else {
+                        Image(systemName: visit.petSymbolName)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(visit.displayPetName)
+                        .font(.title2)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.primary)
+                }
+                
+                Text(visit.displayAddress)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
+            Spacer()
+            VStack(alignment: .trailing) {
+                Text(timeWindowText)
+                    .foregroundStyle(.secondary)
+                    .font(.subheadline)
+                StatusBadge(status: visit.status)
 
-            Label(visit.displayAddress, systemImage: "mappin.and.ellipse")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-
-            Label(timeWindowText, systemImage: "clock")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+            }
         }
         .padding(.vertical, 6)
     }

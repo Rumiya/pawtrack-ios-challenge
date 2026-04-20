@@ -81,62 +81,171 @@ struct VisitDetailView: View {
 
     private func visitInformation(for visit: Visit) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Visit Information")
-
-            DetailRow(title: "Owner", value: visit.ownerName)
+            HStack {
+                DetailRow(title: "Owner", value: visit.ownerName)
+                Button("Call", systemImage: "phone.fill") {}
+                    .buttonBorderShape(.circle)
+                    .buttonStyle(.borderedProminent)
+                    .labelStyle(.iconOnly)
+            }
             DetailRow(title: "Address", value: visit.displayAddress)
             DetailRow(title: "Scheduled", value: timeWindowText(for: visit))
-            DetailRow(title: "Status", value: visit.status.displayName)
         }
     }
 
+    @ViewBuilder
     private func transitionSection(for visit: Visit) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Status Transitions")
+        let items = transitionItems(for: visit)
 
-            VStack(alignment: .leading, spacing: 10) {
-                TransitionRow(
-                    status: .upcoming,
-                    timestamp: nil,
-                    isCurrent: visit.status == .upcoming,
-                    isAvailable: false
-                )
-                TransitionRow(
-                    status: .enRoute,
-                    timestamp: visit.enRouteAt,
-                    isCurrent: visit.status == .enRoute,
-                    isAvailable: visit.status.nextStatus == .enRoute
-                )
-                TransitionRow(
-                    status: .inProgress,
-                    timestamp: visit.startedAt,
-                    isCurrent: visit.status == .inProgress,
-                    isAvailable: visit.status.nextStatus == .inProgress
-                )
-                TransitionRow(
-                    status: .completed,
-                    timestamp: visit.completedAt,
-                    isCurrent: visit.status == .completed,
-                    isAvailable: visit.status.nextStatus == .completed
-                )
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle("Visit Timeline")
+
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(items.enumerated()), id: \.element.status.rawValue) { index, item in
+                    TransitionTimelineRow(
+                        item: item,
+                        isFirst: index == items.startIndex,
+                        isLast: index == items.index(before: items.endIndex)
+                    )
+                }
             }
 
-            if let nextStatus = visit.status.nextStatus {
-                Button {
-                    visit.advanceStatus()
-                } label: {
-                    Text("Mark \(nextStatus.displayName)")
-                        .frame(maxWidth: .infinity)
+                if let nextStatus = visit.status.nextStatus {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            visit.advanceStatus()
+                        }
+                    } label: {
+                        Text("Mark \(nextStatus.displayName)")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                } else {
+                    Text(terminalStatusText(for: visit))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 8)
                 }
-                .buttonStyle(.borderedProminent)
-            } else {
-                Text(visit.status == .completed ? "Visit completed." : "No status changes available.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 8)
             }
         }
+    }
+
+    private func transitionItems(for visit: Visit) -> [TransitionTimelineItem] {
+        var items: [TransitionTimelineItem] = []
+
+        if visit.status == .cancelled {
+            guard visit.enRouteAt != nil || visit.startedAt != nil else {
+                return []
+            }
+
+            if let enRouteAt = visit.enRouteAt {
+                items.append(
+                    TransitionTimelineItem(
+                        status: .enRoute,
+                        timestamp: enRouteAt,
+                        isCurrent: false,
+                        tone: .normal
+                    )
+                )
+            }
+
+            if let startedAt = visit.startedAt {
+                items.append(
+                    TransitionTimelineItem(
+                        status: .inProgress,
+                        timestamp: startedAt,
+                        isCurrent: false,
+                        tone: .normal
+                    )
+                )
+            }
+
+            items.append(
+                TransitionTimelineItem(
+                    status: .cancelled,
+                    timestamp: nil,
+                    isCurrent: true,
+                    tone: .cancelled
+                )
+            )
+
+            return items
+        }
+
+        if visit.status == .upcoming {
+            items.append(
+                TransitionTimelineItem(
+                    status: .upcoming,
+                    timestamp: nil,
+                    isCurrent: true,
+                    tone: upcomingTimelineTone(for: visit)
+                )
+            )
+        }
+
+        items.append(
+            TransitionTimelineItem(
+                status: .enRoute,
+                timestamp: visit.enRouteAt,
+                isCurrent: visit.status == .enRoute,
+                tone: visit.status == .enRoute ? .current : .normal
+            )
+        )
+
+        items.append(
+            TransitionTimelineItem(
+                status: .inProgress,
+                timestamp: visit.startedAt,
+                isCurrent: visit.status == .inProgress,
+                tone: visit.status == .inProgress ? .current : .normal
+            )
+        )
+
+        items.append(
+            TransitionTimelineItem(
+                status: .completed,
+                timestamp: visit.completedAt,
+                isCurrent: visit.status == .completed,
+                tone: visit.status == .completed ? .current : .normal
+            )
+        )
+
+        return items
+    }
+
+    private func terminalStatusText(for visit: Visit) -> String {
+        switch visit.status {
+        case .completed:
+            return "Visit completed."
+        case .cancelled:
+            return "Visit cancelled."
+        case .upcoming, .enRoute, .inProgress:
+            return "No status changes available."
+        }
+    }
+
+    private func upcomingTimelineTone(for visit: Visit, now: Date = Date()) -> TransitionTimelineTone {
+        guard visit.status == .upcoming else {
+            return .normal
+        }
+
+        if let scheduledEnd = visit.scheduledEnd, scheduledEnd < now {
+            return .overdue
+        }
+
+        if let scheduledStart = visit.scheduledStart {
+            if visit.scheduledEnd == nil, scheduledStart < now {
+                return .overdue
+            }
+
+            if scheduledStart <= now || scheduledStart.timeIntervalSince(now) <= 30 * 60 {
+                return .close
+            }
+        }
+
+        return .current
     }
 
     private func notesSection(for visit: Visit) -> some View {
@@ -283,8 +392,6 @@ private struct VisitMapSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle("Location")
-
             if let coordinate {
                 Map(initialPosition: .region(region(centeredAt: coordinate))) {
                     Marker(visit.displayAddress, coordinate: coordinate)
@@ -388,76 +495,153 @@ private struct DetailRow: View {
     }
 }
 
-private struct TransitionRow: View {
+private struct TransitionTimelineItem {
     let status: VisitStatus
     let timestamp: Date?
     let isCurrent: Bool
-    let isAvailable: Bool
+    let tone: TransitionTimelineTone
+}
+
+private enum TransitionTimelineTone {
+    case normal
+    case current
+    case close
+    case overdue
+    case cancelled
+}
+
+private struct TransitionTimelineRow: View {
+    let item: TransitionTimelineItem
+    let isFirst: Bool
+    let isLast: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: iconName)
-                .foregroundStyle(iconColor)
-                .frame(width: 24)
+        HStack(alignment: .top, spacing: 12) {
+            timelineMarker
+                .frame(width: 24, height: 64)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(status.displayName)
+                Text(item.status.displayName)
                     .font(.subheadline.weight(.semibold))
 
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
+            .padding(.top, 12)
 
             Spacer()
         }
-        .padding(12)
+        .padding(.horizontal, 12)
         .background(backgroundColor)
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
-    private var iconName: String {
-        if timestamp != nil || isCurrent {
-            return "checkmark.circle.fill"
-        }
+    private var timelineMarker: some View {
+        ZStack {
+            VStack(spacing: 0) {
+                Rectangle()
+                    .fill(lineColor)
+                    .frame(width: 2)
+                    .opacity(isFirst ? 0 : 1)
 
-        return isAvailable ? "arrow.forward.circle.fill" : "circle"
+                Rectangle()
+                    .fill(lineColor)
+                    .frame(width: 2)
+                    .opacity(isLast ? 0 : 1)
+            }
+            .frame(maxHeight: .infinity)
+
+            Circle()
+                .fill(markerFill)
+                .frame(width: 16, height: 16)
+                .overlay {
+                    Circle()
+                        .stroke(markerStroke, lineWidth: item.tone == .normal ? 2 : 3)
+                }
+                .overlay {
+                    if item.showsCompletedCheckmark {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                }
+        }
     }
 
-    private var iconColor: Color {
-        if timestamp != nil || isCurrent {
+    private var markerFill: Color {
+        switch item.tone {
+        case .current:
             return .green
+        case .close:
+            return .yellow
+        case .overdue:
+            return .red
+        case .cancelled:
+            return .red
+        case .normal:
+            guard item.timestamp != nil else {
+                return Color(.systemBackground)
+            }
+            return .secondary
         }
-
-        return isAvailable ? .blue : .secondary
     }
 
-    private var subtitle: String {
-        if let timestamp {
+    private var markerStroke: Color {
+        switch item.tone {
+        case .current:
+            return .green
+        case .close:
+            return .yellow
+        case .overdue:
+            return .red
+        case .cancelled:
+            return .red
+        case .normal:
+            return .secondary
+        }
+    }
+
+    private var lineColor: Color {
+        Color.secondary.opacity(0.25)
+    }
+
+    private var subtitle: String? {
+        if let timestamp = item.timestamp {
             return timestamp.formatted(date: .abbreviated, time: .shortened)
         }
 
-        if isCurrent {
-            return "Current status"
+        switch item.tone {
+        case .close:
+            return "Starting soon"
+        case .overdue:
+            return "Overdue"
+        default:
+            return nil
         }
-
-        if isAvailable {
-            return "Available next"
-        }
-
-        return "Not available yet"
     }
 
     private var backgroundColor: Color {
-        if isAvailable {
-            return Color.blue.opacity(0.1)
-        }
-
-        if isCurrent {
+        switch item.tone {
+        case .current:
             return Color.green.opacity(0.1)
+        case .close:
+            return Color.yellow.opacity(0.16)
+        case .overdue:
+            return Color.red.opacity(0.1)
+        case .cancelled:
+            return Color.red.opacity(0.1)
+        case .normal:
+            return .clear
         }
+    }
+}
 
-        return Color.secondary.opacity(0.08)
+private extension TransitionTimelineItem {
+    var showsCompletedCheckmark: Bool {
+        status == .completed && (timestamp != nil || isCurrent)
     }
 }
 
