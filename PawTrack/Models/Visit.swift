@@ -1,4 +1,5 @@
 import Foundation
+import CoreLocation
 import SwiftData
 import UIKit
 import SwiftUI
@@ -79,6 +80,8 @@ final class Visit: Codable, Identifiable, Equatable {
     private(set) var petType: String
     private(set) var ownerName: String
     private(set) var address: String
+    var latitude: Double?
+    var longitude: Double?
     var scheduledStart: Date?
     var scheduledEnd: Date?
     var status: VisitStatus
@@ -94,6 +97,8 @@ final class Visit: Codable, Identifiable, Equatable {
                   petType: String,
                   ownerName: String,
                   address: String,
+                  latitude: Double? = nil,
+                  longitude: Double? = nil,
                   scheduledStart: Date? = nil,
                   scheduledEnd: Date? = nil,
                   status: VisitStatus,
@@ -107,6 +112,8 @@ final class Visit: Codable, Identifiable, Equatable {
         self.petType = petType
         self.ownerName = ownerName
         self.address = address
+        self.latitude = latitude
+        self.longitude = longitude
         self.scheduledStart = scheduledStart
         self.scheduledEnd = scheduledEnd
         self.status = status
@@ -131,6 +138,8 @@ final class Visit: Codable, Identifiable, Equatable {
         petType = try container.decode(String.self, forKey: .petType)
         ownerName = try container.decode(String.self, forKey: .ownerName)
         address = try container.decode(String.self, forKey: .address)
+        latitude = nil
+        longitude = nil
         do {
             let scheduledWindowContainer = try container.nestedContainer(keyedBy: ScheduledWindowCodingKeys.self, forKey: .scheduledWindow)
             scheduledStart = try scheduledWindowContainer.decodeIfPresent(Date.self, forKey: .start)
@@ -179,6 +188,10 @@ final class Visit: Codable, Identifiable, Equatable {
         petName = visit.petName
         petType = visit.petType
         ownerName = visit.ownerName
+        if address != visit.address {
+            latitude = nil
+            longitude = nil
+        }
         address = visit.address
         scheduledStart = visit.scheduledStart
         scheduledEnd = visit.scheduledEnd
@@ -197,6 +210,31 @@ final class Visit: Codable, Identifiable, Equatable {
 
     var displayAddress: String {
         address.isEmpty ? "Address unavailable" : address
+    }
+
+    var hasUsableAddress: Bool {
+        !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    @MainActor
+    func geocodeIfNeeded(using geocoder: CLGeocoder = CLGeocoder()) async throws -> Bool {
+        guard latitude == nil || longitude == nil else {
+            return true
+        }
+
+        guard hasUsableAddress else {
+            return false
+        }
+
+        let placemarks = try await geocoder.geocodeAddressString(address)
+        guard let location = placemarks.first?.location else {
+            return false
+        }
+
+        latitude = location.coordinate.latitude
+        longitude = location.coordinate.longitude
+        try modelContext?.save()
+        return true
     }
 
     var canAdvanceStatus: Bool {

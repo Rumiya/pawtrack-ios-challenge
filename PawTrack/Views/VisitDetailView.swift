@@ -9,6 +9,8 @@ import SwiftUI
 import AVFoundation
 import SwiftData
 import UIKit
+import CoreLocation
+import MapKit
 
 struct VisitDetailView: View {
     let visit: Visit
@@ -27,6 +29,9 @@ struct VisitDetailView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     header(for: visit)
                     visitInformation(for: visit)
+                    if visit.hasUsableAddress {
+                        VisitMapSection(visit: visit)
+                    }
                     transitionSection(for: visit)
                     notesSection(for: visit)
                     photosSection(for: visit)
@@ -259,6 +264,72 @@ struct VisitDetailView: View {
         }
 
         UIApplication.shared.open(url)
+    }
+}
+
+private struct VisitMapSection: View {
+    let visit: Visit
+
+    @State private var isGeocoding = false
+    @State private var geocodingFailed = false
+
+    private var coordinate: CLLocationCoordinate2D? {
+        guard let latitude = visit.latitude, let longitude = visit.longitude else {
+            return nil
+        }
+
+        return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionTitle("Location")
+
+            if let coordinate {
+                Map(initialPosition: .region(region(centeredAt: coordinate))) {
+                    Marker(visit.displayAddress, coordinate: coordinate)
+                }
+                .frame(height: 220)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            } else if isGeocoding {
+                ProgressView("Finding address")
+                    .frame(maxWidth: .infinity, minHeight: 120)
+            } else if geocodingFailed {
+                ContentUnavailableView(
+                    "Location Unavailable",
+                    systemImage: "map",
+                    description: Text("The address could not be found.")
+                )
+                .frame(minHeight: 160)
+            }
+        }
+        .task(id: visit.address) {
+            await geocodeIfNeeded()
+        }
+    }
+
+    private func region(centeredAt coordinate: CLLocationCoordinate2D) -> MKCoordinateRegion {
+        MKCoordinateRegion(
+            center: coordinate,
+            span: MKCoordinateSpan(latitudeDelta: 0.01, longitudeDelta: 0.01)
+        )
+    }
+
+    @MainActor
+    private func geocodeIfNeeded() async {
+        guard coordinate == nil, !isGeocoding else {
+            return
+        }
+
+        isGeocoding = true
+        geocodingFailed = false
+        defer { isGeocoding = false }
+
+        do {
+            geocodingFailed = try await !visit.geocodeIfNeeded()
+        } catch {
+            geocodingFailed = true
+        }
     }
 }
 
