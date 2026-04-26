@@ -10,6 +10,18 @@ enum VisitStatus: String, Codable, CaseIterable, Equatable, Sendable {
     case inProgress = "in_progress"
     case completed
     case cancelled
+    case unknown
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let rawValue = try container.decode(String.self)
+        self = VisitStatus(rawValue: rawValue) ?? .unknown
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
 
     var displayName: String {
         switch self {
@@ -23,6 +35,8 @@ enum VisitStatus: String, Codable, CaseIterable, Equatable, Sendable {
             return "Completed"
         case .cancelled:
             return "Cancelled"
+        case .unknown:
+            return "Unknown"
         }
     }
 
@@ -34,7 +48,7 @@ enum VisitStatus: String, Codable, CaseIterable, Equatable, Sendable {
             return .inProgress
         case .inProgress:
             return .completed
-        case .completed, .cancelled:
+        case .completed, .cancelled, .unknown:
             return nil
         }
     }
@@ -265,7 +279,7 @@ final class Visit: Codable, Identifiable, Equatable {
             startedAt = date
         case .completed:
             completedAt = date
-        case .upcoming, .cancelled:
+        case .upcoming, .cancelled, .unknown:
             break
         }
     }

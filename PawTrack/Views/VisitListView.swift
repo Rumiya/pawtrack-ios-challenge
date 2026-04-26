@@ -152,6 +152,8 @@ struct StatusBadge: View {
             return .secondary
         case .cancelled:
             return .red
+        case .unknown:
+            return .secondary
         }
     }
 
@@ -161,9 +163,15 @@ struct StatusBadge: View {
 }
 
 #Preview {
-    let modelContainer = try! ModelContainer(for: Visit.self, Photo.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    let modelContainer = try? ModelContainer(
+        for: Visit.self,
+        Photo.self,
+        configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+    )
 
-    VisitListView()
-        .modelContainer(modelContainer)
-        .environment(DataLoader(modelContainer: modelContainer))
+    if let modelContainer {
+        VisitListView()
+            .modelContainer(modelContainer)
+            .environment(DataLoader(modelContainer: modelContainer))
+    }
 }

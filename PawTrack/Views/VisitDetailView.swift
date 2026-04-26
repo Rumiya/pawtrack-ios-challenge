@@ -221,7 +221,7 @@ struct VisitDetailView: View {
             return "Visit completed."
         case .cancelled:
             return "Visit cancelled."
-        case .upcoming, .enRoute, .inProgress:
+        case .upcoming, .enRoute, .inProgress, .unknown:
             return "No status changes available."
         }
     }
